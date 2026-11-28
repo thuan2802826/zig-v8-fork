@@ -22,12 +22,27 @@ jobs:
       - name: Prune incomplete Windows SDK directories
         shell: pwsh
         run: |
-          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -Directory | ForEach-Object {
-            if (-not (Test-Path (Join-Path $_.FullName "um"))) {
-              Write-Host "Removing incomplete Windows SDK folder: $($_.FullName)"
-              Remove-Item -Recurse -Force $_.FullName
+          $sdkRoot = "C:\Program Files (x86)\Windows Kits\10"
+          $versions = @()
+          foreach ($sub in @("Include", "Lib", "bin", "Source")) {
+            $p = Join-Path $sdkRoot $sub
+            if (Test-Path $p) {
+              $versions += Get-ChildItem $p -Directory | Select-Object -ExpandProperty Name
             }
           }
+          foreach ($ver in ($versions | Select-Object -Unique)) {
+            $umPath = Join-Path $sdkRoot "Include\$ver\um"
+            if (-not (Test-Path $umPath)) {
+              Write-Host "Pruning incomplete Windows SDK version: $ver"
+              foreach ($sub in @("Include", "Lib", "bin", "Source")) {
+                $target = Join-Path $sdkRoot "$sub\$ver"
+                if (Test-Path $target) {
+                  Remove-Item -Recurse -Force $target -ErrorAction SilentlyContinue
+                }
+              }
+            }
+          }
+          Get-ChildItem (Join-Path $sdkRoot "Include") -Directory | ForEach-Object { Write-Host "Remaining SDK Include: $($_.Name)" }
 
       - name: Setup MSVC / Windows SDK env
         uses: ilammy/msvc-dev-cmd@v1
