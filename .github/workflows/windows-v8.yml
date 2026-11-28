@@ -19,30 +19,24 @@ jobs:
         with:
           python-version: '3.13'
 
-      - name: Prune incomplete Windows SDK directories
+      - name: Map Windows SDK 10.0.28000.0 to 10.0.26100.0
         shell: pwsh
         run: |
           $sdkRoot = "C:\Program Files (x86)\Windows Kits\10"
-          $versions = @()
-          foreach ($sub in @("Include", "Lib", "bin", "Source")) {
-            $p = Join-Path $sdkRoot $sub
-            if (Test-Path $p) {
-              $versions += Get-ChildItem $p -Directory | Select-Object -ExpandProperty Name
-            }
-          }
-          foreach ($ver in ($versions | Select-Object -Unique)) {
-            $umPath = Join-Path $sdkRoot "Include\$ver\um"
-            if (-not (Test-Path $umPath)) {
-              Write-Host "Pruning incomplete Windows SDK version: $ver"
-              foreach ($sub in @("Include", "Lib", "bin", "Source")) {
-                $target = Join-Path $sdkRoot "$sub\$ver"
-                if (Test-Path $target) {
-                  Remove-Item -Recurse -Force $target -ErrorAction SilentlyContinue
-                }
+          foreach ($sub in @("Include", "Lib", "bin")) {
+            $dst = Join-Path $sdkRoot "$sub\10.0.28000.0"
+            $src = Join-Path $sdkRoot "$sub\10.0.26100.0"
+            if (Test-Path $dst) {
+              if (-not (Test-Path (Join-Path $dst "um")) -and $sub -eq "Include") {
+                Remove-Item -Recurse -Force $dst -ErrorAction SilentlyContinue
+              } elseif ($sub -ne "Include") {
+                Remove-Item -Recurse -Force $dst -ErrorAction SilentlyContinue
               }
             }
+            if (-not (Test-Path $dst) -and (Test-Path $src)) {
+              cmd /c mklink /J "`"$dst`"" "`"$src`""
+            }
           }
-          Get-ChildItem (Join-Path $sdkRoot "Include") -Directory | ForEach-Object { Write-Host "Remaining SDK Include: $($_.Name)" }
 
       - name: Setup MSVC / Windows SDK env
         uses: ilammy/msvc-dev-cmd@v1
