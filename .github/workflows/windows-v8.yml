@@ -5,10 +5,13 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-v8-windows:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
 
     steps:
       - uses: actions/checkout@v4
@@ -67,3 +70,17 @@ jobs:
         with:
           name: c_v8-windows-x86_64
           path: .lp-cache/v8-15.5.35.13/out/windows/release_*/obj/zig/c_v8.lib
+
+      - name: Publish c_v8.lib to release win-v0.6.4
+        if: success()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $lib = Get-Item ".lp-cache/v8-15.5.35.13/out/windows/release_*/obj/zig/c_v8.lib" | Select-Object -First 1
+          Copy-Item $lib.FullName "libc_v8_15.5.35.13_windows_x86_64.lib"
+          gh release view win-v0.6.4 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create win-v0.6.4 --title "win-v0.6.4" --notes "Prebuilt V8 15.5.35.13 for Windows x86_64 MSVC"
+          }
+          gh release upload win-v0.6.4 "libc_v8_15.5.35.13_windows_x86_64.lib" --clobber
