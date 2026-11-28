@@ -19,8 +19,20 @@ jobs:
         with:
           python-version: '3.13'
 
+      - name: Prune incomplete Windows SDK directories
+        shell: pwsh
+        run: |
+          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -Directory | ForEach-Object {
+            if (-not (Test-Path (Join-Path $_.FullName "um"))) {
+              Write-Host "Removing incomplete Windows SDK folder: $($_.FullName)"
+              Remove-Item -Recurse -Force $_.FullName
+            }
+          }
+
       - name: Setup MSVC / Windows SDK env
         uses: ilammy/msvc-dev-cmd@v1
+        with:
+          sdk: '10.0.26100.0'
 
       - name: Bootstrap official Windows depot_tools
         shell: pwsh
