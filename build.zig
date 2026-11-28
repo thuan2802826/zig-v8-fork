@@ -27,14 +27,17 @@ fn pathFromRoot(b: *std.Build, sub_path: []const u8) []const u8 {
 fn getDepotToolExePath(b: *std.Build, depot_tools_dir: []const u8, executable: []const u8) []const u8 {
     if (is_win_host) {
         if (std.mem.eql(u8, executable, "ensure_bootstrap") or
-            std.mem.eql(u8, executable, "gclient") or
-            std.mem.eql(u8, executable, "gn") or
+            std.mem.eql(u8, executable, "gclient"))
+        {
+            return "gclient.bat";
+        }
+        if (std.mem.eql(u8, executable, "gn") or
             std.mem.eql(u8, executable, "autoninja"))
         {
-            return b.fmt("{s}/{s}.bat", .{ depot_tools_dir, executable });
+            return b.fmt("{s}.bat", .{executable});
         }
         if (std.mem.eql(u8, executable, "python-bin/python3")) {
-            return b.fmt("{s}/python3.bat", .{depot_tools_dir});
+            return "python3.bat";
         }
     }
     return b.fmt("{s}/{s}", .{ depot_tools_dir, executable });
@@ -355,7 +358,8 @@ fn bootstrapDepotTools(b: *std.Build, depot_tools_dir: []const u8) !*std.Build.S
         b.addSystemCommand(&.{
             "cmd",
             "/c",
-            getDepotToolExePath(b, depot_tools_dir, "ensure_bootstrap"),
+            "gclient.bat",
+            "--version",
         })
     else
         b.addSystemCommand(&.{
