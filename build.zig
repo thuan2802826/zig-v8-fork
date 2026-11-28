@@ -320,10 +320,10 @@ fn bootstrapDepotTools(b: *std.Build, depot_tools_dir: []const u8) !*std.Build.S
 
     const copy_depot_tools = if (is_win_host) blk: {
         const cmd = b.addSystemCommand(&.{
-            "pwsh",
-            "-NoProfile",
-            "-Command",
-            "Copy-Item -Path $args[0] -Destination $args[1] -Recurse -Force -ErrorAction SilentlyContinue; if (-not (Test-Path (Join-Path $args[1] 'ensure_bootstrap.bat'))) { exit 1 }",
+            "sh",
+            "-c",
+            "cp -rL \"$1\" \"$2\" 2>/dev/null || cp -r \"$1\" \"$2\" 2>/dev/null || true; test -f \"$2/ensure_bootstrap.bat\"",
+            "_",
         });
         cmd.addDirectoryArg2(depot_tools.path(""), .{});
         cmd.addArg(depot_tools_dir);
