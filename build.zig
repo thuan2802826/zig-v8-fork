@@ -617,6 +617,7 @@ fn buildV8(
             \\f=gni/v8.gni
             \\sed 's/(v8_enable_backtrace || v8_monolithic)/v8_enable_backtrace/' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
             \\grep -q '(is_posix || is_fuchsia) && v8_enable_backtrace)' "$f" || { echo "$f: visibility patch did not apply" >&2; exit 1; }
+            \\if [ -d build/config/win ]; then find build/config/win -type f \( -name '*.gn' -o -name '*.gni' \) -exec sed -i 's/NTDDI_WIN11_BR/0x0A000010/g' {} +; fi
         });
         patch_visibility.setCwd(v8_dir_lazy_path);
         patch_visibility.step.dependOn(bootstrapped_v8.step);
