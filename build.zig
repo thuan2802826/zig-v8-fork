@@ -1,7 +1,11 @@
 const std = @import("std");
 const Translator = @import("translate_c").Translator;
 
+const builtin = @import("builtin");
+
 const V8_VERSION: []const u8 = "15.5.35.13";
+
+const is_win_host = builtin.os.tag == .windows;
 
 const LazyPath = std.Build.LazyPath;
 
@@ -21,6 +25,18 @@ fn pathFromRoot(b: *std.Build, sub_path: []const u8) []const u8 {
 }
 
 fn getDepotToolExePath(b: *std.Build, depot_tools_dir: []const u8, executable: []const u8) []const u8 {
+    if (is_win_host) {
+        if (std.mem.eql(u8, executable, "ensure_bootstrap") or
+            std.mem.eql(u8, executable, "gclient") or
+            std.mem.eql(u8, executable, "gn") or
+            std.mem.eql(u8, executable, "autoninja"))
+        {
+            return b.fmt("{s}/{s}.bat", .{ depot_tools_dir, executable });
+        }
+        if (std.mem.eql(u8, executable, "python-bin/python3")) {
+            return b.fmt("{s}/python3.bat", .{depot_tools_dir});
+        }
+    }
     return b.fmt("{s}/{s}", .{ depot_tools_dir, executable });
 }
 
@@ -32,6 +48,9 @@ fn addDepotToolsToPath(step: *std.Build.Step.Run, depot_tools_dir: []const u8) v
     else
         depot_tools_dir;
     step.setEnvironmentVariable("PATH", path);
+    if (is_win_host) {
+        step.setEnvironmentVariable("DEPOT_TOOLS_WIN_TOOLCHAIN", "0");
+    }
 }
 
 const GnArgs = struct {
@@ -82,6 +101,11 @@ const GnArgs = struct {
                     try args.appendSlice(gpa, "clang_use_chrome_plugins=false\n");
                     try args.appendSlice(gpa, "treat_warnings_as_errors=false\n");
                 }
+            },
+            .windows => {
+                try args.appendSlice(gpa, "is_clang=true\n");
+                try args.appendSlice(gpa, "use_lld=true\n");
+                try args.appendSlice(gpa, "treat_warnings_as_errors=false\n");
             },
             else => {},
         }
@@ -285,15 +309,31 @@ fn bootstrapDepotTools(b: *std.Build, depot_tools_dir: []const u8) !*std.Build.S
 
     if (!needs_full_bootstrap) {
         std.debug.print("Using cached depot_tools bootstrap from {s}\n", .{depot_tools_dir});
-        const noop = b.addSystemCommand(&.{"true"});
+        const noop = if (is_win_host)
+            b.addSystemCommand(&.{ "cmd", "/c", "exit", "0" })
+        else
+            b.addSystemCommand(&.{"true"});
         return &noop.step;
     }
 
     std.debug.print("Bootstrapping depot_tools {s} in {s} (this will take a while)...\n", .{ V8_VERSION, depot_tools_dir });
 
-    const copy_depot_tools = b.addSystemCommand(&.{ "cp", "-r" });
-    copy_depot_tools.addDirectoryArg2(depot_tools.path(""), .{});
-    copy_depot_tools.addArg(depot_tools_dir);
+    const copy_depot_tools = if (is_win_host) blk: {
+        const cmd = b.addSystemCommand(&.{
+            "pwsh",
+            "-NoProfile",
+            "-Command",
+            "Copy-Item -Path $args[0] -Destination $args[1] -Recurse -Force -ErrorAction SilentlyContinue; if (-not (Test-Path (Join-Path $args[1] 'ensure_bootstrap.bat'))) { exit 1 }",
+        });
+        cmd.addDirectoryArg2(depot_tools.path(""), .{});
+        cmd.addArg(depot_tools_dir);
+        break :blk cmd;
+    } else blk: {
+        const cmd = b.addSystemCommand(&.{ "cp", "-r" });
+        cmd.addDirectoryArg2(depot_tools.path(""), .{});
+        cmd.addArg(depot_tools_dir);
+        break :blk cmd;
+    };
 
     const build_telemetry_config_content =
         \\ {
@@ -305,15 +345,22 @@ fn bootstrapDepotTools(b: *std.Build, depot_tools_dir: []const u8) !*std.Build.S
     ;
 
     const write_telemetry_config = b.addSystemCommand(&.{ "sh", "-c" });
-    write_telemetry_config.addArg(b.fmt("echo '{s}' > {s}/build_telemetry.cfg", .{
+    write_telemetry_config.addArg(b.fmt("echo '{s}' > \"{s}/build_telemetry.cfg\"", .{
         build_telemetry_config_content,
         depot_tools_dir,
     }));
     write_telemetry_config.step.dependOn(&copy_depot_tools.step);
 
-    const ensure_bootstrap = b.addSystemCommand(&.{
-        getDepotToolExePath(b, depot_tools_dir, "ensure_bootstrap"),
-    });
+    const ensure_bootstrap = if (is_win_host)
+        b.addSystemCommand(&.{
+            "cmd",
+            "/c",
+            getDepotToolExePath(b, depot_tools_dir, "ensure_bootstrap"),
+        })
+    else
+        b.addSystemCommand(&.{
+            getDepotToolExePath(b, depot_tools_dir, "ensure_bootstrap"),
+        });
     ensure_bootstrap.setCwd(b.graph.cwdRelativePath(depot_tools_dir));
     addDepotToolsToPath(ensure_bootstrap, depot_tools_dir);
     ensure_bootstrap.step.dependOn(&write_telemetry_config.step);
@@ -403,7 +450,10 @@ fn bootstrapV8(
         } else {
             // Cached V8 is still valid.
             std.debug.print("Using cached V8 bootstrap from {s}\n", .{v8_dir});
-            const noop = b.addSystemCommand(&.{"true"});
+            const noop = if (is_win_host)
+                b.addSystemCommand(&.{ "cmd", "/c", "exit", "0" })
+            else
+                b.addSystemCommand(&.{"true"});
             return .{ .step = &noop.step, .needs_build = false };
         }
     }
@@ -455,19 +505,35 @@ fn bootstrapV8(
     write_gclient_args.step.dependOn(&mkdir_build_config.step);
 
     // Run gclient sync
-    const gclient_sync = b.addSystemCommand(&.{
-        getDepotToolExePath(b, depot_tools_dir, "gclient"),
-        "sync",
-    });
+    const gclient_sync = if (is_win_host)
+        b.addSystemCommand(&.{
+            "cmd",
+            "/c",
+            getDepotToolExePath(b, depot_tools_dir, "gclient"),
+            "sync",
+        })
+    else
+        b.addSystemCommand(&.{
+            getDepotToolExePath(b, depot_tools_dir, "gclient"),
+            "sync",
+        });
     gclient_sync.setCwd(b.graph.cwdRelativePath(v8_dir));
     addDepotToolsToPath(gclient_sync, depot_tools_dir);
     gclient_sync.step.dependOn(&write_gclient_args.step);
 
     // Run clang update
-    const clang_update = b.addSystemCommand(&.{
-        getDepotToolExePath(b, depot_tools_dir, "python-bin/python3"),
-        "tools/clang/scripts/update.py",
-    });
+    const clang_update = if (is_win_host)
+        b.addSystemCommand(&.{
+            "cmd",
+            "/c",
+            getDepotToolExePath(b, depot_tools_dir, "python-bin/python3"),
+            "tools/clang/scripts/update.py",
+        })
+    else
+        b.addSystemCommand(&.{
+            getDepotToolExePath(b, depot_tools_dir, "python-bin/python3"),
+            "tools/clang/scripts/update.py",
+        });
     clang_update.setCwd(b.graph.cwdRelativePath(v8_dir));
     addDepotToolsToPath(clang_update, depot_tools_dir);
     clang_update.step.dependOn(&gclient_sync.step);
@@ -506,7 +572,7 @@ fn buildV8(
         args_hash = args_hash *% 33 +% c;
     }
     const out_dir = b.fmt("out/{s}/{s}_{x}", .{ @tagName(target.result.os.tag), if (gn_args.is_debug) "debug" else "release", args_hash });
-    const libc_v8_path = b.fmt("{s}/obj/zig/libc_v8.a", .{out_dir});
+    const libc_v8_path = b.fmt("{s}/obj/zig/{s}", .{ out_dir, if (target.result.os.tag == .windows) "c_v8.lib" else "libc_v8.a" });
     const full_libc_v8_lazy_path = v8_dir_lazy_path.path(b, libc_v8_path);
 
     // Bootstrap marker is shared across profiles, so compare staged sources
@@ -547,25 +613,48 @@ fn buildV8(
         patch_visibility.setCwd(v8_dir_lazy_path);
         patch_visibility.step.dependOn(bootstrapped_v8.step);
 
-        const gn_run = b.addSystemCommand(&.{
-            getDepotToolExePath(b, depot_tools_dir, "gn"),
-            "--root=.",
-            "--root-target=//zig",
-            "--dotfile=zig/.gn",
-            "gen",
-            out_dir,
-            b.fmt("--args={s}", .{args_string}),
-        });
+        const gn_run = if (is_win_host)
+            b.addSystemCommand(&.{
+                "cmd",
+                "/c",
+                getDepotToolExePath(b, depot_tools_dir, "gn"),
+                "--root=.",
+                "--root-target=//zig",
+                "--dotfile=zig/.gn",
+                "gen",
+                out_dir,
+                b.fmt("--args={s}", .{args_string}),
+            })
+        else
+            b.addSystemCommand(&.{
+                getDepotToolExePath(b, depot_tools_dir, "gn"),
+                "--root=.",
+                "--root-target=//zig",
+                "--dotfile=zig/.gn",
+                "gen",
+                out_dir,
+                b.fmt("--args={s}", .{args_string}),
+            });
         gn_run.setCwd(v8_dir_lazy_path);
         addDepotToolsToPath(gn_run, depot_tools_dir);
         gn_run.step.dependOn(&patch_visibility.step);
 
-        const ninja_run = b.addSystemCommand(&.{
-            getDepotToolExePath(b, depot_tools_dir, "autoninja"),
-            "-C",
-            out_dir,
-            "c_v8",
-        });
+        const ninja_run = if (is_win_host)
+            b.addSystemCommand(&.{
+                "cmd",
+                "/c",
+                getDepotToolExePath(b, depot_tools_dir, "autoninja"),
+                "-C",
+                out_dir,
+                "c_v8",
+            })
+        else
+            b.addSystemCommand(&.{
+                getDepotToolExePath(b, depot_tools_dir, "autoninja"),
+                "-C",
+                out_dir,
+                "c_v8",
+            });
         ninja_run.setCwd(v8_dir_lazy_path);
         addDepotToolsToPath(ninja_run, depot_tools_dir);
         ninja_run.step.dependOn(&gn_run.step);
