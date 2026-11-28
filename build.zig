@@ -70,8 +70,12 @@ const GnArgs = struct {
         var args: std.ArrayList(u8) = .empty;
         const gpa = b.allocator;
 
-        // Use modern siso instead of outdated ninja to speed up the build.
-        try args.appendSlice(gpa, "use_siso=true\n");
+        // Use modern siso on POSIX; ninja on Windows prints action stderr inline.
+        if (tag == .windows) {
+            try args.appendSlice(gpa, "use_siso=false\n");
+        } else {
+            try args.appendSlice(gpa, "use_siso=true\n");
+        }
 
         // official builds depend on pgo
         try args.appendSlice(gpa, "is_official_build=false\n");
