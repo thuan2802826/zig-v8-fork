@@ -22,6 +22,18 @@ jobs:
       - name: Setup MSVC / Windows SDK env
         uses: ilammy/msvc-dev-cmd@v1
 
+      - name: Bootstrap official Windows depot_tools
+        shell: pwsh
+        run: |
+          $env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0"
+          New-Item -ItemType Directory -Force -Path ".lp-cache" | Out-Null
+          git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git ".lp-cache/depot_tools-15.5.35.13"
+          $dtPath = (Resolve-Path ".lp-cache/depot_tools-15.5.35.13").Path
+          $env:PATH = "$dtPath;$env:PATH"
+          cmd /c "$dtPath\gclient.bat --version"
+          '{"user":"lightpanda","status":"opt-out","countdown":20,"version":1}' | Out-File -Encoding ascii "$dtPath\build_telemetry.cfg"
+          New-Item -ItemType File -Force -Path "$dtPath\.bootstrap-complete" | Out-Null
+
       - name: Build V8 for Windows
         shell: pwsh
         run: |

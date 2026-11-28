@@ -53,7 +53,6 @@ fn addDepotToolsToPath(step: *std.Build.Step.Run, depot_tools_dir: []const u8) v
     step.setEnvironmentVariable("PATH", path);
     if (is_win_host) {
         step.setEnvironmentVariable("DEPOT_TOOLS_WIN_TOOLCHAIN", "0");
-        step.setEnvironmentVariable("DEPOT_TOOLS_UPDATE", "0");
     }
 }
 
