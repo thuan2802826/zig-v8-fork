@@ -322,7 +322,7 @@ fn bootstrapDepotTools(b: *std.Build, depot_tools_dir: []const u8) !*std.Build.S
         const cmd = b.addSystemCommand(&.{
             "sh",
             "-c",
-            "cp -rL \"$1\" \"$2\" 2>/dev/null || cp -r \"$1\" \"$2\" 2>/dev/null || true; test -f \"$2/ensure_bootstrap.bat\"",
+            "cp -rL \"$1\" \"$2\" 2>/dev/null || cp -r \"$1\" \"$2\" 2>/dev/null || true; test -f \"$2/gclient.bat\" || (ls -la \"$2\"; exit 1)",
             "_",
         });
         cmd.addDirectoryArg2(depot_tools.path(""), .{});
